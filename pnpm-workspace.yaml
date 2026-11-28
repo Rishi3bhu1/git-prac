@@ -1,0 +1,7 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# esbuild (used by tsx and the MCP server bundle) runs a small postinstall to verify its binary.
+allowBuilds:
+  esbuild: true

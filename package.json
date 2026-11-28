@@ -1,0 +1,24 @@
+{
+  "name": "mcp-api-playground",
+  "private": true,
+  "description": "Learn the difference between connecting services through a REST API (fixed contract) and through an MCP server (runtime discovery).",
+  "packageManager": "pnpm@11.24.0",
+  "type": "module",
+  "scripts": {
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "dev": "turbo run dev --filter=@playground/api-server --filter=@playground/mcp-server",
+    "dev:api": "turbo run dev --filter=@playground/api-server",
+    "dev:mcp-http": "turbo run dev --filter=@playground/mcp-server",
+    "demo:api": "pnpm --filter @playground/api-client start",
+    "demo:mcp": "pnpm --filter @playground/mcp-client start",
+    "auth:google": "pnpm --filter @playground/connectors auth:google",
+    "inspect:mcp": "pnpm --filter @playground/mcp-server build && npx -y @modelcontextprotocol/inspector node apps/mcp-server/dist/stdio.js"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "tsx": "^4.23.15",
+    "turbo": "^2.11.10",
+    "typescript": "^5.9.3"
+  }
+}
