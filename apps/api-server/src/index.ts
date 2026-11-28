@@ -8,6 +8,7 @@
  */
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
+import { cors } from "hono/cors";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import {
@@ -36,20 +37,79 @@ const handlers: Handlers = {
 
 const app = new Hono();
 
+// CORS so browser clients on other origins can call the API.
+app.use("*", cors({ origin: env("CORS_ORIGIN") ?? "*" }));
+
+// Request id + timing log for every request.
+let requestCounter = 0;
+app.use("*", async (c, next) => {
+  const id = c.req.header("x-request-id") ?? `req-${Date.now().toString(36)}-${(++requestCounter).toString(36)}`;
+  const started = performance.now();
+  c.header("x-request-id", id);
+  await next();
+  const ms = (performance.now() - started).toFixed(1);
+  c.header("x-response-time", `${ms}ms`);
+  console.log(`[api-server] ${id} ${c.req.method} ${c.req.path} -> ${c.res.status} (${ms}ms)`);
+});
+
+/** Tiny in-memory TTL cache for GET endpoints, so repeated lookups don't hit upstream APIs. */
+const CACHE_TTL_MS = Number(env("CACHE_TTL_MS") ?? 30_000);
+const CACHE_MAX_ENTRIES = 500;
+const cache = new Map<string, { expires: number; value: unknown }>();
+
+function cacheGet(key: string): unknown | undefined {
+  const hit = cache.get(key);
+  if (!hit) return undefined;
+  if (hit.expires < Date.now()) {
+    cache.delete(key);
+    return undefined;
+  }
+  return hit.value;
+}
+
+function cacheSet(key: string, value: unknown): void {
+  if (CACHE_TTL_MS <= 0) return;
+  if (cache.size >= CACHE_MAX_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, { expires: Date.now() + CACHE_TTL_MS, value });
+}
+
 // Wire every contract entry to a route: validate input -> call handler -> validate output.
 for (const name of Object.keys(contract) as EndpointName[]) {
   const ep: Endpoint = contract[name];
   app.on(ep.method, ep.path, async (c) => {
+    const cacheKey = ep.method === "GET" ? `${name}:${c.req.url}` : undefined;
+    if (cacheKey) {
+      const cached = cacheGet(cacheKey);
+      if (cached !== undefined) {
+        c.header("x-cache", "HIT");
+        return c.json(cached as object);
+      }
+    }
+
     const req: Record<string, unknown> = {};
     if (ep.params) req.params = ep.params.parse(c.req.param());
     if (ep.query) req.query = ep.query.parse(c.req.query());
     if (ep.body) req.body = ep.body.parse(await c.req.json().catch(() => ({})));
 
     const handler = handlers[name] as (r: unknown) => Promise<unknown>;
-    const result = await handler(req);
-    return c.json(ep.response.parse(result) as object);
+    const result = ep.response.parse(await handler(req));
+    if (cacheKey) {
+      cacheSet(cacheKey, result);
+      c.header("x-cache", "MISS");
+    }
+    return c.json(result as object);
   });
 }
+
+/** Drops every cached response. */
+app.post("/cache/clear", (c) => {
+  const cleared = cache.size;
+  cache.clear();
+  return c.json({ cleared });
+});
 
 /** Publishes the contract as JSON Schema — the moral equivalent of serving an openapi.json. */
 app.get("/", (c) =>
@@ -69,6 +129,13 @@ app.get("/", (c) =>
   }),
 );
 
+/** Liveness probe: cheap, no connector calls. */
+app.get("/health", (c) =>
+  c.json({ ok: true, uptime: Math.round(process.uptime()), cacheEntries: cache.size, cacheTtlMs: CACHE_TTL_MS }),
+);
+
+app.notFound((c) => c.json({ error: `No route for ${c.req.method} ${c.req.path}`, hint: "GET / lists all endpoints" }, 404));
+
 app.onError((err, c) => {
   if (err instanceof z.ZodError) return c.json({ error: "Invalid request", issues: err.issues }, 400);
   if (err instanceof ConnectorError) {
@@ -80,7 +147,16 @@ app.onError((err, c) => {
 });
 
 const port = Number(env("API_PORT") ?? 3001);
-serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
+const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
   console.log(`[api-server] REST API on http://127.0.0.1:${port}  (GET / lists the contract)`);
 });
+
+// Graceful shutdown: stop accepting connections, then exit.
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.on(signal, () => {
+    console.log(`[api-server] ${signal} received, shutting down`);
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(1), 5_000).unref();
+  });
+}
 
