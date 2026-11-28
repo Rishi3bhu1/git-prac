@@ -29,6 +29,8 @@ const handlers: Handlers = {
   youtubeVideo: ({ params }) => youtube.getVideo({ videoId: params.videoId }),
   githubRepo: ({ params }) => github.getRepo(params),
   githubIssues: ({ params, query }) => github.listIssues({ ...params, ...query }),
+  githubReleases: ({ params, query }) =>
+    github.listReleases({ ...params, limit: query.limit, includePrereleases: query.prereleases }),
   githubSearch: ({ query }) => github.searchRepos({ query: query.q, limit: query.limit }),
 };
 
@@ -81,3 +83,4 @@ const port = Number(env("API_PORT") ?? 3001);
 serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
   console.log(`[api-server] REST API on http://127.0.0.1:${port}  (GET / lists the contract)`);
 });
+

@@ -65,6 +65,23 @@ export const Issue = z.object({
   createdAt: z.string(),
 });
 
+export const Release = z.object({
+  tag: z.string(),
+  name: z.string(),
+  author: z.string(),
+  prerelease: z.boolean(),
+  publishedAt: z.string(),
+  url: z.string(),
+  notes: z.string(),
+});
+
+/** Query strings are text, so "false" must be parsed explicitly (z.coerce.boolean() would make it true). */
+const QueryBool = (def: boolean) =>
+  z
+    .enum(["true", "false"])
+    .default(def ? "true" : "false")
+    .transform((v) => v === "true");
+
 const Limit = (max: number, def: number) => z.coerce.number().int().min(1).max(max).default(def);
 const OwnerRepo = z.object({
   owner: z.string().regex(/^[\w.-]+$/),
@@ -132,6 +149,14 @@ export const contract = {
     params: OwnerRepo,
     query: z.object({ state: z.enum(["open", "closed", "all"]).default("open"), limit: Limit(50, 10) }),
     response: z.array(Issue),
+  },
+  githubReleases: {
+    method: "GET",
+    path: "/github/repos/:owner/:repo/releases",
+    summary: "List published releases of a repository, newest first",
+    params: OwnerRepo,
+    query: z.object({ limit: Limit(30, 5), prereleases: QueryBool(true) }),
+    response: z.array(Release),
   },
   githubSearch: {
     method: "GET",

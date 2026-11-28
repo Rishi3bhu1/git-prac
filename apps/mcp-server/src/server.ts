@@ -133,6 +133,25 @@ export function createServer(): McpServer {
   );
 
   server.registerTool(
+    "github_releases",
+    {
+      title: "List GitHub releases",
+      description:
+        "List the latest published releases of a GitHub repository, newest first: tag, name, date, URL and " +
+        "release notes (truncated to 2000 chars). Use it to answer 'what changed in the latest version?' " +
+        "or 'when was X last released?'.",
+      inputSchema: {
+        owner: z.string(),
+        repo: z.string(),
+        limit: z.number().int().min(1).max(30).default(5),
+        includePrereleases: z.boolean().default(true).describe("Set false to return only stable releases"),
+      },
+      annotations: readOnly,
+    },
+    (input) => run(() => github.listReleases(input)),
+  );
+
+  server.registerTool(
     "github_search_repos",
     {
       title: "Search GitHub repositories",

@@ -26,6 +26,16 @@ export interface Issue {
   createdAt: string;
 }
 
+export interface Release {
+  tag: string;
+  name: string;
+  author: string;
+  prerelease: boolean;
+  publishedAt: string;
+  url: string;
+  notes: string;
+}
+
 interface GhRepo {
   full_name: string;
   description: string | null;
@@ -104,6 +114,48 @@ export async function listIssues(input: {
       url: i.html_url,
       createdAt: i.created_at,
     }));
+}
+
+/** Published releases, newest first. Drafts are only visible to repo collaborators, so they never appear here. */
+export async function listReleases(input: {
+  owner: string;
+  repo: string;
+  limit?: number;
+  includePrereleases?: boolean;
+}): Promise<Release[]> {
+  const limit = input.limit ?? 5;
+  // Over-fetch a little when filtering, so excluding prereleases still tends to fill `limit`.
+  const perPage = input.includePrereleases === false ? Math.min(limit * 3, 100) : limit;
+  const releases = await github<
+    {
+      tag_name: string;
+      name: string | null;
+      author: { login: string } | null;
+      prerelease: boolean;
+      draft: boolean;
+      published_at: string | null;
+      html_url: string;
+      body: string | null;
+    }[]
+  >(`/repos/${seg(input.owner)}/${seg(input.repo)}/releases?per_page=${perPage}`);
+
+  return releases
+    .filter((r) => !r.draft && (input.includePrereleases !== false || !r.prerelease))
+    .slice(0, limit)
+    .map((r) => ({
+      tag: r.tag_name,
+      name: r.name || r.tag_name,
+      author: r.author?.login ?? "",
+      prerelease: r.prerelease,
+      publishedAt: r.published_at ?? "",
+      url: r.html_url,
+      // Release notes can be huge; keep enough to summarise without flooding an LLM's context.
+      notes: truncate(r.body ?? "", 2000),
+    }));
+}
+
+function truncate(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max)}\n…[truncated]` : text;
 }
 
 export async function searchRepos(input: { query: string; limit?: number }): Promise<RepoSummary[]> {

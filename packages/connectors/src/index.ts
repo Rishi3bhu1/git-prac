@@ -15,7 +15,7 @@ export * as youtube from "./youtube.js";
 export * as github from "./github.js";
 export type { Email, EmailSummary, Draft } from "./gmail.js";
 export type { VideoSummary, VideoDetails } from "./youtube.js";
-export type { RepoSummary, Issue } from "./github.js";
+export type { RepoSummary, Issue, Release } from "./github.js";
 export { ConnectorError } from "./http.js";
 export { env, loadEnv } from "./env.js";
 

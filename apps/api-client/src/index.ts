@@ -42,6 +42,12 @@ await show("GitHub: repo", () => call("githubRepo", { params: { owner: "modelcon
 await show("GitHub: open issues", () =>
   call("githubIssues", { params: { owner: "modelcontextprotocol", repo: "typescript-sdk" }, query: { limit: 3 } }),
 );
+await show("GitHub: latest stable releases", () =>
+  call("githubReleases", {
+    params: { owner: "modelcontextprotocol", repo: "typescript-sdk" },
+    query: { limit: 2, prereleases: "false" },
+  }),
+);
 await show("GitHub: search", () => call("githubSearch", { query: { q: "mcp server language:typescript", limit: 3 } }));
 await show("YouTube: search", () => call("youtubeSearch", { query: { q: "model context protocol explained", max: 3 } }));
 await show("Gmail: latest 3", () => call("gmailSearch", { query: { max: 3 } }));
