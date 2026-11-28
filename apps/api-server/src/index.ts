@@ -63,7 +63,7 @@ app.use("*", async (c, next) => {
   const ms = (performance.now() - started).toFixed(1);
   c.header("x-response-time", `${ms}ms`);
   console.log(`[api-server] ${id} ${c.req.method} ${c.req.path} -> ${c.res.status} (${ms}ms)`);
-  recordMetric(`${c.req.method} ${routePath(c)}`, c.res.status, Number(ms));
+  recordMetric(`${c.req.method} ${c.req.routePath}`, c.res.status, Number(ms));
 });
 
 /** Per-route request counters, exposed at GET /metrics. */
@@ -84,13 +84,6 @@ const RATE_LIMIT = Number(env("RATE_LIMIT") ?? 120);
 const RATE_WINDOW_MS = 60_000;
 const rateBuckets = new Map<string, { windowStart: number; count: number }>();
 
-// Drop expired rate-limit buckets and cache entries so memory doesn't grow forever.
-setInterval(() => {
-  const now = Date.now();
-  for (const [key, b] of rateBuckets) if (now - b.windowStart >= RATE_WINDOW_MS) rateBuckets.delete(key);
-  for (const [key, entry] of cache) if (entry.expires < now) cache.delete(key);
-}, RATE_WINDOW_MS).unref();
-
 app.use("*", async (c, next) => {
   if (RATE_LIMIT <= 0) return next();
   const client = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
@@ -110,13 +103,6 @@ app.use("*", async (c, next) => {
     return c.json({ error: "Too many requests", retryAfterSeconds: retryAfter }, 429);
   }
   return next();
-});
-
-/** Resets all route metrics. */
-app.post("/metrics/reset", (c) => {
-  const routes = metrics.size;
-  metrics.clear();
-  return c.json({ reset: routes });
 });
 
 app.get("/metrics", (c) =>
@@ -168,9 +154,7 @@ for (const name of Object.keys(contract) as EndpointName[]) {
     }
 
     const req: Record<string, unknown> = {};
-    if (ep.params) req.params = ep.params.parse(c.req.param());
-    if (ep.query) req.query = ep.query.parse(c.req.query());
-    if (ep.body) req.body = ep.body.parse(await c.req.json().catch(() => ({})));
+    
 
     const handler = handlers[name] as (r: unknown) => Promise<unknown>;
     const result = ep.response.parse(await handler(req));
